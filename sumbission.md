@@ -74,8 +74,8 @@ call the services functions, then the services functions use the data models to 
 | # | Title | Affected service |
 |---|-------|-----------------|
 | 1 | The last song in a playlist never shows up | `playlist_service.py` |
-| 2 | Friends Listening Now shows people from yesterday | `feed_service.py` |
-| 3 | I got notified when a friend added my song to a playlist but not when they rated it | `notification_service.py` |
+| 2 | I got notified when a friend added my song to a playlist but not when they rated it | `notification_service.py` |
+| 3 | My listening streak keeps resetting | `streak_service.py` |
 
 
 ### Reproducing the Bugs
@@ -92,9 +92,8 @@ always show one less song than it shoud.
 - Step 3: check the original user's notifications again
 - Note that the notifications did not change
 
-3. `Friends Listening Now shows people fromm yesterday`
-- How to reproduce: Hit the endpoint with `curl -s http://127.0.0.1:5000/feed/<user_id>/listening-now` and observe that 
-users listening can be older than 24 hours.
+3. `My listening streak keeps resetting`
+- How to reproduce: 
 
 
 
@@ -110,3 +109,13 @@ users listening can be older than 24 hours.
 - Root cause: After building the correct, fully ordered song list, get_playlist_songs() returns songs[:-1] instead of songs. Which truncates the last song from every non-empty playlist every time.
 
 - The fix and side-effect check: Changed songs[:-1] to songs in get_playlist_songs() found in playlist_service.py. Checked: ordering logic untouched (still sorted by position); empty-playlist case unaffected ([][:-1] == [] either way); only other reference to get_playlist_songs is a dead unused import in notification_service.add_to_playlist(), so no other call site is impacted.
+
+### 2: `No notification when a friend rates your song`
+
+- Steps to reproduce: Rate a song as a different user than its sharer, and compared the sharer's GET /users/<id>/notifications before and after which ended up being identical.
+
+- How root cause was found: routes/songs.py's /rate route calls notification_service.rate_song(). Reading that function top to bottom: validates score, loads song/rater, creates or updates the Rating row, commits, returns without a call to create_notification() anywhere. Comparing directly against add_to_playlist() in the same file, which does call create_notification() after its commit, confirmed the established pattern was simply never applied here.
+
+- Root cause: rate_song() never calls create_notification() when it should.
+
+- The fix and side-effect check: Added a create_notification() call after db.session.commit(), guarded by song.shared_by != user_id so self-ratings don't self-notify, in the same way other notifications are checked. Checked: Used a distinct notification_type ("song_rated") so it won't be confused with "song_added_to_playlist" by any future filtering. Added a new test program to test the notification counts.
