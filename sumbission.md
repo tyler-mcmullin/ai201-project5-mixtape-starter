@@ -1,0 +1,112 @@
+# Submission Report
+
+## Codebase Map
+
+### Overview
+
+```
+
+ai201-project5-mixtape-starter/
+├── app.py                      # Flask app factory and DB setup
+├── models.py                   # SQLAlchemy models for all entities
+├── routes/
+│   ├── songs.py                # Song sharing, search, and rating routes
+│   ├── playlists.py            # Playlist creation and song management
+│   ├── users.py                # User profiles, streaks, notifications
+│   └── feed.py                 # Friends listening now, activity feed
+├── services/
+│   ├── streak_service.py       # Listening streak logic
+│   ├── feed_service.py         # Friends listening now feed logic
+│   ├── search_service.py       # Song search logic
+│   ├── notification_service.py # Notification creation and retrieval
+│   └── playlist_service.py     # Playlist retrieval logic
+├── tests/
+│   ├── test_streaks.py
+│   ├── test_search.py
+│   └── test_playlists.py
+├── seed_data.py                # Populates DB with test data
+├── requirements.txt
+└── .gitignore
+
+```
+
+### Expanded Look
+
+**`app.py`** - Main entry point for the app that initializes the database and the routes.
+
+**`models.py`** — Defines all SQLAlchemy models: User, Song, Tag, Playlist, Rating, ListeningEvent, and Notification, plus three association tables (friendships, song_tags, playlist_entries). Each model includes a to_dict() method for JSON serialization.
+
+**/routes:**
+
+- `songs.py` — Exposes endpoints to search songs, get song details, submit a rating, and record a listening event. Delegates to search_service, notification_service, and streak_service.
+
+- `playlists.py` — Exposes endpoints to create a playlist, fetch playlist metadata, list a playlist's songs, and add a song to a playlist. Delegates to playlist_service and notification_service.
+
+- `users.py` — Exposes endpoints to fetch a user's profile, get their listening streak, list their notifications, and mark a notification as read. Delegates to streak_service and notification_service.
+
+- `feed.py` — Exposes two endpoints: friends currently/recently listening, and a general activity feed. Both delegate entirely to feed_service.
+
+**/services:**
+
+- `feed_service.py` — Builds social feeds from friends' listening activity. get_friends_listening_now returns each friend's most recent song within a 24-hour window (deduplicated per friend); get_activity_feed returns the N most recent events regardless of recency.
+
+- `notification_service.py` — Central hub for ratings and notifications. Handles rating a song (rate_song), adding a song to a playlist plus notifying the original sharer (add_to_playlist), and creating/fetching/marking notifications as read.
+
+- `playlist_service.py` — Handles playlist lifecycle: creating a playlist, fetching its metadata, listing a user's playlists, and retrieving a playlist's songs in position order via the playlist_entries join table.
+
+- `search_service.py` — Handles song lookup: case-insensitive search by title/artist (with tags joined in), and single-song retrieval by ID.
+
+- `streak_service.py` — Tracks and updates each user's consecutive-day listening streak whenever a listening event is recorded, resetting to 1 if a day is skipped and incrementing if the user listened on the previous calendar day.
+
+### Dataflow example: 
+
+**Adding Song to Playlist**
+1. `POST "/<playlist_id>/songs"` in `routes/playlists.py` calls
+2. `add_to_playlist(playlist_id, song_id, added_by)` in `services/notification_service.py`
+3. The function then adds it to the playlist and notifies the user that a new song was added to a playlist.
+
+Generally, routes are called by the HTTP requests. The routes unpack the data from the request and 
+call the services functions, then the services functions use the data models to process the information.
+
+
+## Known Bugs
+
+| # | Title | Affected service |
+|---|-------|-----------------|
+| 1 | The last song in a playlist never shows up | `playlist_service.py` |
+| 2 | Friends Listening Now shows people from yesterday | `feed_service.py` |
+| 3 | I got notified when a friend added my song to a playlist but not when they rated it | `notification_service.py` |
+
+
+### Reproducing the Bugs
+
+3. `The last song in a playlist never shows up`
+
+- How to reproduce: Hitting the playlist endpoint with `curl -s http://127.0.0.1:5000/playlists/<playlist_id>/songs` will
+always show one less song than it shoud.
+
+2. `I got notified when a friend added my song to a playlist but not when they rated it`
+
+- Step 1: check a user's notifications
+- Step 2: have another user rate a song
+- Step 3: check the original user's notifications again
+- Note that the notifications did not change
+
+3. `Friends Listening Now shows people fromm yesterday`
+- How to reproduce: Hit the endpoint with `curl -s http://127.0.0.1:5000/feed/<user_id>/listening-now` and observe that 
+users listening can be older than 24 hours.
+
+
+
+
+## Fixing the Bugs
+
+### 1: `Number of playlists / songs not showing correctly`
+
+- Steps to reproduce: Hit GET /playlists/<id>/songs. Cross-check against test_playlist_returns_all_songs, which seeds exactly 5 songs, asserts len(songs) == 5. Observe the mismatch between the expected and actual return from the GET request.
+
+- How root cause was found: Start at routes/playlists.py where the route just calls get_playlist_songs() with no logic of its own. Follow it into services/playlist_service.py. The query builds the correct full list into songs. Saw that the return line: songs[:-1] — a slice that drops the last item of any list regardless of playlist size.
+
+- Root cause: After building the correct, fully ordered song list, get_playlist_songs() returns songs[:-1] instead of songs. Which truncates the last song from every non-empty playlist every time.
+
+- The fix and side-effect check: Changed songs[:-1] to songs in get_playlist_songs() found in playlist_service.py. Checked: ordering logic untouched (still sorted by position); empty-playlist case unaffected ([][:-1] == [] either way); only other reference to get_playlist_songs is a dead unused import in notification_service.add_to_playlist(), so no other call site is impacted.
