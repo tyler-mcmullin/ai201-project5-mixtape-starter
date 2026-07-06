@@ -93,7 +93,7 @@ always show one less song than it shoud.
 - Note that the notifications did not change
 
 3. `My listening streak keeps resetting`
-- How to reproduce: 
+- With test data, create a listening event on Saturday > 1, then manually create another listening event on the next day. Check that the streak now says 1 instead of > 1.
 
 
 
@@ -119,3 +119,13 @@ always show one less song than it shoud.
 - Root cause: rate_song() never calls create_notification() when it should.
 
 - The fix and side-effect check: Added a create_notification() call after db.session.commit(), guarded by song.shared_by != user_id so self-ratings don't self-notify, in the same way other notifications are checked. Checked: Used a distinct notification_type ("song_rated") so it won't be confused with "song_added_to_playlist" by any future filtering. Added a new test program to test the notification counts.
+
+### 3: `Listening streak resets instead of incrementing on Sundays`
+
+- Steps to reproduce: With test data, create a listening event on Saturday > 1, then manually create another listening event on the next day. Check that the streak now says 1 instead of > 1.
+
+- How root cause was found: routes/songs.py's /listen route calls record_listening_event(), which calls update_listening_streak(). That function's docstring lists a 4-rule spec with no mention of weekdays. Reading the actual elif condition lines, an extra clause, and today.weekday() != 6, was in the increment branch that does not appear in the documented rules.
+
+- Root cause: The increment branch requires `days_since_last == 1 and today.weekday() != 6`. This means listening on a one day gap is only increments if the current day isn't Sunday. On Sundays specifically, it falls through to the else branch and resets the streak to 1, despite the docstring stating no such exception exists.
+
+- The fix and side-effect check: Removed `and today.weekday() != 6`, leaving `elif days_since_last == 1:`. Checked by running the test_streaks tests and confirming their operation.
