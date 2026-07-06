@@ -1,5 +1,8 @@
 # Submission Report
 
+## AI Usage
+AI was used generally to understand the overall usage of individual routes and services paths and clarify the dataflow if it felt abstract. It was also used to understand how to package certain models, return values, and function calls such as notification events with create_notification() when fixing Bug 2. AI was also valuable in creating additional test cases. A generated test case was used to test the notification system since the given tests did not include them.
+
 ## Codebase Map
 
 ### Overview
@@ -129,3 +132,6 @@ always show one less song than it shoud.
 - Root cause: The increment branch requires `days_since_last == 1 and today.weekday() != 6`. This means listening on a one day gap is only increments if the current day isn't Sunday. On Sundays specifically, it falls through to the else branch and resets the streak to 1, despite the docstring stating no such exception exists.
 
 - The fix and side-effect check: Removed `and today.weekday() != 6`, leaving `elif days_since_last == 1:`. Checked by running the test_streaks tests and confirming their operation.
+
+## Git Commit History Screenshot
+![Git Commit History Screenshot](git-commit-history.png)
