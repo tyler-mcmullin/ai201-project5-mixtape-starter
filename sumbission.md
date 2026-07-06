@@ -1,7 +1,7 @@
 # Submission Report
 
 ## AI Usage
-AI was used generally to understand the overall usage of individual routes and services paths and clarify the dataflow if it felt abstract. It was also used to understand how to package certain models, return values, and function calls such as notification events with create_notification() when fixing Bug 2. AI was also valuable in creating additional test cases. A generated test case was used to test the notification system since the given tests did not include them.
+AI was used generally to understand the overall usage of individual routes and services paths and clarify the dataflow if it felt abstract. It was also used to understand how to package certain models, return values, and function calls such as notification events with create_notification() when fixing Bug 2. AI was also valuable in creating additional test cases. A generated test case was used to test the notification system since the given tests did not include them which was very valuable for testing the bug where rating songs did not trigger a notification. Overall AI use was kept small in scope and verified to prevent errors from too much information.
 
 ## Codebase Map
 
@@ -83,7 +83,7 @@ call the services functions, then the services functions use the data models to 
 
 ### Reproducing the Bugs
 
-3. `The last song in a playlist never shows up`
+1. `The last song in a playlist never shows up`
 
 - How to reproduce: Hitting the playlist endpoint with `curl -s http://127.0.0.1:5000/playlists/<playlist_id>/songs` will
 always show one less song than it shoud.
@@ -111,7 +111,9 @@ always show one less song than it shoud.
 
 - Root cause: After building the correct, fully ordered song list, get_playlist_songs() returns songs[:-1] instead of songs. Which truncates the last song from every non-empty playlist every time.
 
-- The fix and side-effect check: Changed songs[:-1] to songs in get_playlist_songs() found in playlist_service.py. Checked: ordering logic untouched (still sorted by position); empty-playlist case unaffected ([][:-1] == [] either way); only other reference to get_playlist_songs is a dead unused import in notification_service.add_to_playlist(), so no other call site is impacted.
+- The fix: Changed songs[:-1] to songs in get_playlist_songs() found in playlist_service.py. 
+
+- Side-effect check: Checked ordering logic untouched (still sorted by position), empty-playlist case unaffected ([][:-1] == [] either way), no other call site is impacted.
 
 ### 2: `No notification when a friend rates your song`
 
@@ -121,7 +123,9 @@ always show one less song than it shoud.
 
 - Root cause: rate_song() never calls create_notification() when it should.
 
-- The fix and side-effect check: Added a create_notification() call after db.session.commit(), guarded by song.shared_by != user_id so self-ratings don't self-notify, in the same way other notifications are checked. Checked: Used a distinct notification_type ("song_rated") so it won't be confused with "song_added_to_playlist" by any future filtering. Added a new test program to test the notification counts.
+- The fix: Added a create_notification() call after db.session.commit(), guarded by song.shared_by != user_id so self-ratings don't self-notify, in the same way other notifications are checked. 
+
+- Side-effect check: Used a distinct notification_type ("song_rated") so it won't be confused with "song_added_to_playlist" by any future filtering. Added a new test program to test the notification counts.
 
 ### 3: `Listening streak resets instead of incrementing on Sundays`
 
@@ -131,7 +135,9 @@ always show one less song than it shoud.
 
 - Root cause: The increment branch requires `days_since_last == 1 and today.weekday() != 6`. This means listening on a one day gap is only increments if the current day isn't Sunday. On Sundays specifically, it falls through to the else branch and resets the streak to 1, despite the docstring stating no such exception exists.
 
-- The fix and side-effect check: Removed `and today.weekday() != 6`, leaving `elif days_since_last == 1:`. Checked by running the test_streaks tests and confirming their operation.
+- The fix: Removed `and today.weekday() != 6`, leaving `elif days_since_last == 1:`. 
+
+- Side-effect check: Checked by running the test_streaks tests and confirming their operation and the bug is not present for other days like Sunday to Monday, Monday to Tuesday, etc.
 
 ## Git Commit History Screenshot
 ![Git Commit History Screenshot](git-commit-history.png)
